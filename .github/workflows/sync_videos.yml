@@ -1,0 +1,26 @@
+name: Sync Videos to CDN JSON
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Export Sharded JSON from Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: python3 scripts/sync.py
+      - name: Commit & Push if Changed
+        run: |
+          git config user.name "CNS Sync Bot"
+          git config user.email "bot@cns100.local"
+          git add data/
+          git diff --staged --quiet || (git commit -m "Auto-sync videos JSON" && git push)
