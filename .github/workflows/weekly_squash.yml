@@ -1,0 +1,22 @@
+name: Weekly Repo History Squash
+on:
+  schedule:
+    - cron: '0 21 * * 0'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  squash:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Squash Git History to Keep Repo Lightweight
+        run: |
+          git config user.name "CNS Cleaner Bot"
+          git config user.email "bot@cns100.local"
+          git checkout --orphan fresh_main
+          git add -A
+          git commit -m "Weekly clean snapshot"
+          git branch -D main
+          git branch -m main
+          git push -f origin main

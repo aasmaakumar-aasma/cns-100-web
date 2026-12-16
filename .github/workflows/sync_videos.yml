@@ -18,9 +18,15 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
         run: python3 scripts/sync.py
-      - name: Commit & Push if Changed
+      - name: Commit, Push & Instant jsDelivr Purge
         run: |
           git config user.name "CNS Sync Bot"
           git config user.email "bot@cns100.local"
           git add data/
-          git diff --staged --quiet || (git commit -m "Auto-sync videos JSON" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "Auto-sync videos JSON"
+            git push
+            curl -sS "https://purge.jsdelivr.net/gh/aasmaakumar-aasma/cns-100-web@main/data/meta.json" >/dev/null || true
+            curl -sS "https://purge.jsdelivr.net/gh/aasmaakumar-aasma/cns-100-web@main/data/latest.json" >/dev/null || true
+            curl -sS "https://purge.jsdelivr.net/gh/aasmaakumar-aasma/cns-100-web@main/data/search_index.json" >/dev/null || true
+          fi
