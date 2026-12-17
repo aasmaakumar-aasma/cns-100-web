@@ -10,7 +10,6 @@ def fetch_all_videos():
         url = f"{SB_URL}/rest/v1/videos?select=id,yt_video_id,title,yt_embed_url,thumbnail_url,pdf_url,main_category,sub_category,creator_name,created_at&order=created_at.desc"
         req = urllib.request.Request(url, headers={
             "apikey": SB_KEY,
-            "Authorization": f"Bearer {SB_KEY}",
             "Range": f"{start}-{start + step - 1}"
         })
         with urllib.request.urlopen(req, timeout=30) as r:
