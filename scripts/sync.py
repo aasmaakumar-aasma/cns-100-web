@@ -55,7 +55,8 @@ def main():
         if not sub:
             continue
         cid = str(v.get("creator_tg_id") or "0")
-        key = f"{cid}::{re.sub(r'\\s+', ' ', sub.lower())}"
+        norm_sub = re.sub(r"\s+", " ", sub.lower())
+        key = f"{cid}::{norm_sub}"
         pl_groups.setdefault(key, []).append(v)
 
     playlists = []
