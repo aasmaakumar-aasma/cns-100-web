@@ -26,7 +26,7 @@ jobs:
           if ! git diff --staged --quiet; then
             git commit -m "Auto-sync videos & playlists JSON"
             git push
-            for f in meta.json latest.json playlists.json search_index.json; do
+            for f in meta.json latest.json shorts.json playlists.json search_index.json; do
               curl -sS "https://purge.jsdelivr.net/gh/aasmaakumar-aasma/cns-100-web@main/data/${f}" >/dev/null || true
             done
           fi

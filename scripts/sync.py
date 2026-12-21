@@ -1,112 +1,130 @@
-import os, json, re, hashlib, urllib.request
+import json, os, re, urllib.request, urllib.parse
 from datetime import datetime, timezone
 
 SB_URL = os.environ["SUPABASE_URL"].rstrip("/")
-SB_KEY = os.environ["SUPABASE_KEY"]
+SB_KEY = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_KEY")
+if not SB_KEY:
+    raise SystemExit("Missing SUPABASE_SERVICE_KEY")
+
+OUT_DIR = "data"
+CAT_DIR = os.path.join(OUT_DIR, "cat")
+os.makedirs(CAT_DIR, exist_ok=True)
+
+def slugify(text):
+    s = re.sub(r"[\s&/]+", "-", str(text or "general").strip().lower())
+    s = re.sub(r"[^a-z0-9\-]", "", s)
+    return s.strip("-") or "general"
 
 def fetch_all_videos():
-    all_rows, start, step = [], 0, 1000
+    all_rows = []
+    offset = 0
+    step = 1000
     while True:
-        url = f"{SB_URL}/rest/v1/videos?select=id,yt_video_id,title,yt_embed_url,thumbnail_url,pdf_url,main_category,sub_category,creator_tg_id,creator_name,created_at&order=created_at.desc"
-        req = urllib.request.Request(url, headers={
-            "apikey": SB_KEY,
-            "Range": f"{start}-{start + step - 1}"
-        })
-        with urllib.request.urlopen(req, timeout=30) as r:
-            rows = json.loads(r.read().decode())
-        if not rows:
+        url = (
+            f"{SB_URL}/rest/v1/videos"
+            f"?select=*"
+            f"&order=created_at.desc&limit={step}&offset={offset}"
+        )
+        req = urllib.request.Request(
+            url,
+            headers={
+                "apikey": SB_KEY,
+                "Accept": "application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            batch = json.loads(resp.read().decode("utf-8"))
+        if not batch:
             break
-        all_rows.extend(rows)
-        if len(rows) < step:
+        all_rows.extend(batch)
+        if len(batch) < step:
             break
-        start += step
+        offset += step
     return all_rows
 
-def slugify(s):
-    return re.sub(r"[^a-z0-9]+", "-", (s or "other").lower()).strip("-") or "other"
+def write_json(path, data):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
 
-def main():
-    videos = fetch_all_videos()
-    os.makedirs("data/cat", exist_ok=True)
+rows = fetch_all_videos()
+long_videos = []
+shorts_videos = []
 
-    # 1. Latest 50 videos
-    with open("data/latest.json", "w") as f:
-        json.dump(videos[:50], f, ensure_ascii=False, separators=(",", ":"))
+for r in rows:
+    is_s = bool(r.get("is_short"))
+    r["is_short"] = is_s
+    if is_s:
+        shorts_videos.append(r)
+    else:
+        long_videos.append(r)
 
-    # 2. Category sharded pages (30/page, newest first)
-    cats = {}
-    for v in videos:
-        c = v.get("main_category") or "Other"
-        cats.setdefault(c, []).append(v)
+# 1. latest.json (Long videos) & shorts.json (Vertical Shorts)
+write_json(os.path.join(OUT_DIR, "latest.json"), long_videos[:50])
+write_json(os.path.join(OUT_DIR, "shorts.json"), shorts_videos[:100])
 
-    cat_meta = []
-    for cname, items in sorted(cats.items()):
-        slug = slugify(cname)
-        pages = (len(items) + 29) // 30
-        for p in range(pages):
-            with open(f"data/cat/{slug}_p{p+1}.json", "w") as f:
-                json.dump(items[p*30:(p+1)*30], f, ensure_ascii=False, separators=(",", ":"))
-        cat_meta.append({"name": cname, "slug": slug, "count": len(items), "pages": pages})
+# 2. Category shards (Long videos)
+by_cat = {}
+for v in long_videos:
+    cat = (v.get("main_category") or "General").strip()
+    by_cat.setdefault(cat, []).append(v)
 
-    # 3. Auto-Playlists (Unique Creator + Normalized Sub-Category, min 2 videos, Oldest->Newest)
-    pl_groups = {}
-    for v in videos:
-        sub = (v.get("sub_category") or "").strip()
-        if not sub:
-            continue
-        cid = str(v.get("creator_tg_id") or "0")
-        norm_sub = re.sub(r"\s+", " ", sub.lower())
-        key = f"{cid}::{norm_sub}"
-        pl_groups.setdefault(key, []).append(v)
+# Clean old cat files
+for fn in os.listdir(CAT_DIR):
+    if fn.endswith(".json"):
+        os.remove(os.path.join(CAT_DIR, fn))
 
-    playlists = []
-    for key, items in pl_groups.items():
-        if len(items) < 2:
-            continue
-        # Sort Oldest First (Lesson 1 -> Lesson 2 -> ...)
-        ordered = sorted(items, key=lambda x: x.get("created_at") or "")
-        first, latest = ordered[0], ordered[-1]
-        sub_label = (latest.get("sub_category") or "").strip()
-        cname = (latest.get("creator_name") or "Creator").strip()
-        pl_hash = hashlib.md5(key.encode()).hexdigest()[:8]
-        playlists.append({
-            "id": f"pl-{slugify(sub_label)[:20]}-{pl_hash}",
-            "title": f"{sub_label} — {cname}",
-            "main_category": latest.get("main_category") or "Other",
-            "sub_category": sub_label,
-            "creator_name": cname,
-            "thumbnail": first.get("thumbnail_url") or latest.get("thumbnail_url") or "",
-            "video_count": len(ordered),
-            "updated_at": latest.get("created_at") or "",
-            "videos": [{
-                "yt_video_id": x["yt_video_id"],
-                "title": x["title"],
-                "thumbnail_url": x.get("thumbnail_url", ""),
-                "pdf_url": x.get("pdf_url", ""),
-                "created_at": x.get("created_at", "")
-            } for x in ordered]
-        })
+categories_meta = []
+PAGE_SIZE = 20
+for cat, items in sorted(by_cat.items(), key=lambda x: (-len(x[1]), x[0].lower())):
+    sl = slugify(cat)
+    pages = max(1, (len(items) + PAGE_SIZE - 1) // PAGE_SIZE)
+    for p in range(1, pages + 1):
+        chunk = items[(p - 1) * PAGE_SIZE : p * PAGE_SIZE]
+        write_json(os.path.join(CAT_DIR, f"{sl}_p{p}.json"), chunk)
+    categories_meta.append({"name": cat, "slug": sl, "count": len(items), "pages": pages})
 
-    playlists.sort(key=lambda p: p["updated_at"], reverse=True)
-    with open("data/playlists.json", "w") as f:
-        json.dump(playlists, f, ensure_ascii=False, separators=(",", ":"))
+# 3. Playlists grouped by main_category + sub_category (Long videos)
+pl_map = {}
+for v in long_videos:
+    m = (v.get("main_category") or "General").strip()
+    s = (v.get("sub_category") or "").strip()
+    if not s:
+        continue
+    norm_sub = re.sub(r"\s+", " ", s).strip()
+    key = f"{m}::{norm_sub.lower()}"
+    if key not in pl_map:
+        pl_map[key] = {
+            "id": slugify(f"{m}-{norm_sub}"),
+            "title": f"{norm_sub} ({m})",
+            "main_category": m,
+            "sub_category": norm_sub,
+            "items": [],
+        }
+    pl_map[key]["items"].append(v)
 
-    # 4. Compact search index
-    search_idx = [[v["yt_video_id"], v["title"], v["main_category"], v.get("sub_category",""), v.get("pdf_url","")] for v in videos]
-    with open("data/search_index.json", "w") as f:
-        json.dump(search_idx, f, ensure_ascii=False, separators=(",", ":"))
+playlists = sorted(pl_map.values(), key=lambda x: -len(x["items"]))
+write_json(os.path.join(OUT_DIR, "playlists.json"), playlists)
 
-    # 5. Meta file
-    meta = {
-        "total_videos": len(videos),
-        "total_playlists": len(playlists),
-        "categories": cat_meta,
-        "updated_at": datetime.now(timezone.utc).isoformat()
-    }
-    with open("data/meta.json", "w") as f:
-        json.dump(meta, f, ensure_ascii=False, separators=(",", ":"))
+# 4. Compact search_index.json (Both Long + Shorts)
+search_idx = [
+    [
+        v.get("yt_video_id", ""),
+        v.get("title", ""),
+        v.get("main_category", ""),
+        v.get("sub_category", ""),
+        v.get("pdf_url", "") or "",
+        1 if v.get("is_short") else 0,
+    ]
+    for v in rows
+]
+write_json(os.path.join(OUT_DIR, "search_index.json"), search_idx)
 
-    print(f"Synced {len(videos)} videos & {len(playlists)} auto-playlists.")
-
-if __name__ == "__main__":
-    main()
+# 5. meta.json
+meta = {
+    "updated_at": datetime.now(timezone.utc).isoformat(),
+    "total_videos": len(long_videos),
+    "total_shorts": len(shorts_videos),
+    "categories": categories_meta,
+}
+write_json(os.path.join(OUT_DIR, "meta.json"), meta)
+print(f"Synced {len(long_videos)} videos, {len(shorts_videos)} shorts, {len(categories_meta)} categories.")
