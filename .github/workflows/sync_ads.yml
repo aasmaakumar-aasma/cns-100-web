@@ -1,0 +1,28 @@
+name: Sync Ads & Settings CDN
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync_ads:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run sync_ads.py
+        env:
+          FIREBASE_DB_URL: ${{ secrets.FIREBASE_DB_URL }}
+          FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
+        run: python3 scripts/sync_ads.py
+      - name: Commit & Push data/ads.json
+        run: |
+          git config user.name "CNS Ads Bot"
+          git config user.email "bot@cns100.local"
+          git add data/ads.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Sync ads.json CDN"
+            git pull --rebase origin main
+            git push origin main
+          fi
