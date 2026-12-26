@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
+concurrency:
+  group: sync-videos-cdn
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
@@ -25,8 +28,22 @@ jobs:
           git add data/
           if ! git diff --staged --quiet; then
             git commit -m "Auto-sync videos & playlists JSON"
+            git pull --rebase -X theirs origin main
             git push
             for f in meta.json latest.json shorts.json playlists.json search_index.json; do
               curl -sS "https://purge.jsdelivr.net/gh/aasmaakumar-aasma/cns-100-web@main/data/${f}" >/dev/null || true
             done
+          fi
+      - name: Auto-Post Live Video Cards to Telegram Channels
+        env:
+          BOT1_TOKEN: ${{ secrets.BOT1_TOKEN }}
+          FIREBASE_DB_URL: ${{ secrets.FIREBASE_DB_URL }}
+          FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
+        run: |
+          python3 scripts/post_to_tg.py
+          git add data/tg_posted.json
+          if ! git diff --staged --quiet; then
+            git commit -m "Update tg_posted.json"
+            git pull --rebase -X theirs origin main
+            git push
           fi
