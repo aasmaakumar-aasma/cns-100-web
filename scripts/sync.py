@@ -177,14 +177,25 @@ search_idx = [
     ]
     for v in rows
 ]
-write_json(os.path.join(OUT_DIR, "search_index.json"), search_idx)
-
+_sidx_p = os.path.join(OUT_DIR, "search_index.json")
+_meta_p = os.path.join(OUT_DIR, "meta.json")
+_old_sidx = open(_sidx_p, "r", encoding="utf-8").read() if os.path.exists(_sidx_p) else ""
+_old_meta = json.load(open(_meta_p, "r", encoding="utf-8")) if os.path.exists(_meta_p) else {}
+write_json(_sidx_p, search_idx)
+_new_sidx = open(_sidx_p, "r", encoding="utf-8").read()
+_same_counts = (
+    _old_meta.get("total_videos") == len(long_videos)
+    and _old_meta.get("total_shorts") == len(shorts_videos)
+    and _old_meta.get("total_playlists") == len(playlists)
+    and _old_meta.get("categories") == categories_meta
+)
+_ts = _old_meta.get("updated_at") if (_same_counts and _old_sidx == _new_sidx and _old_meta.get("updated_at")) else datetime.now(timezone.utc).isoformat()
 meta = {
-    "updated_at": datetime.now(timezone.utc).isoformat(),
+    "updated_at": _ts,
     "total_videos": len(long_videos),
     "total_shorts": len(shorts_videos),
     "total_playlists": len(playlists),
     "categories": categories_meta,
 }
-write_json(os.path.join(OUT_DIR, "meta.json"), meta)
+write_json(_meta_p, meta)
 print(f"Synced {len(long_videos)} videos, {len(shorts_videos)} shorts, {len(playlists)} playlists.")

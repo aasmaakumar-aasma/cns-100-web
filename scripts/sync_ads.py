@@ -107,7 +107,8 @@ def main():
             }
             entry["id"] = ad_id
             entry["media_type"] = "image"
-            entry["image_url"] = final_url
+            _ver = str(item.get("updated_at") or item.get("created_at") or (int(os.path.getmtime(os.path.join(IMG_DIR, fname))) if fname and os.path.exists(os.path.join(IMG_DIR, fname)) else ""))
+            entry["image_url"] = f"{final_url}?v={_ver}" if (fname and _ver and "?" not in final_url) else final_url
             entry["ratio"] = "9:16" if is_shorts else "16:9"
             entry["placement"] = "shorts" if is_shorts else "all_except_shorts"
             ca_list.append(entry)
