@@ -56,7 +56,16 @@ def fetch_byo_firebase_videos():
     except Exception as e:
         print("BYO registry fetch skipped:", e)
         return []
+    try:
+        rc = urllib.request.urlopen(fb_url + "/creators.json?auth=" + fb_sec, timeout=12)
+        all_cr = json.loads(rc.read().decode("utf-8")) or {}
+    except Exception:
+        all_cr = {}
     for ch_code, cfg in dbs.items():
+        if isinstance(cfg, dict) and cfg.get("uid"):
+            c2_rec = all_cr.get(str(cfg.get("uid")) + "_c2")
+            if isinstance(c2_rec, dict) and c2_rec.get("status") in ("blocked", "hidden", "deleted"):
+                continue
         if not isinstance(cfg, dict) or cfg.get("status") != "active":
             continue
         u_url = (cfg.get("fb_url") or "").rstrip("/")
