@@ -43,7 +43,60 @@ def write_json(path, data):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
 
+def fetch_byo_firebase_videos():
+    fb_url = os.environ.get("FIREBASE_DB_URL", "https://aasma-20-default-rtdb.asia-southeast1.firebasedatabase.app").rstrip("/")
+    fb_sec = os.environ.get("FIREBASE_DB_SECRET", "").strip()
+    if not fb_sec:
+        return []
+    import urllib.request
+    extra = []
+    try:
+        req = urllib.request.urlopen(fb_url + "/byo_dbs.json?auth=" + fb_sec, timeout=15)
+        dbs = json.loads(req.read().decode("utf-8")) or {}
+    except Exception as e:
+        print("BYO registry fetch skipped:", e)
+        return []
+    for ch_code, cfg in dbs.items():
+        if not isinstance(cfg, dict) or cfg.get("status") != "active":
+            continue
+        u_url = (cfg.get("fb_url") or "").rstrip("/")
+        u_sec = (cfg.get("fb_secret") or "").strip()
+        if not u_url or not u_sec:
+            continue
+        try:
+            r2 = urllib.request.urlopen(u_url + "/videos.json?auth=" + u_sec, timeout=12)
+            vmap = json.loads(r2.read().decode("utf-8")) or {}
+            for vid_id, v in vmap.items():
+                if not isinstance(v, dict) or not v.get("yt_video_id"):
+                    continue
+                extra.append({
+                    "id": v.get("yt_video_id"),
+                    "yt_video_id": v.get("yt_video_id"),
+                    "title": v.get("title") or "Untitled",
+                    "category": v.get("category") or cfg.get("category") or "General",
+                    "channel_name": v.get("channel_name") or cfg.get("channel_title") or ch_code,
+                    "creator_code": v.get("channel_code") or ch_code,
+                    "playlist": v.get("playlist") or "",
+                    "is_short": bool(v.get("is_short", False)),
+                    "tg_channel_username": v.get("tg_channel_username") or cfg.get("tg_channel_username") or "",
+                    "tg_msg_id": v.get("tg_msg_id") or 0,
+                    "created_at": v.get("created_at") or "",
+                    "source": "byo_firebase"
+                })
+        except Exception as e:
+            print("BYO creator sync skipped for", ch_code, ":", e)
+    return extra
+
 rows = fetch_all_videos()
+_byo_rows = fetch_byo_firebase_videos()
+if _byo_rows:
+    _seen = set(str(r.get("yt_video_id", "")) for r in rows)
+    for _br in _byo_rows:
+        if str(_br.get("yt_video_id", "")) not in _seen:
+            rows.append(_br)
+            _seen.add(str(_br.get("yt_video_id", "")))
+    rows.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    print("Merged BYO-Firebase videos:", len(_byo_rows))
 long_videos = []
 shorts_videos = []
 
