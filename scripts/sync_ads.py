@@ -57,6 +57,8 @@ def save_webp_image(ad_id, item):
     if raw_src.startswith(REPO_CDN + "/"):
         return os.path.basename(raw_src.split("?")[0]), raw_src.split("?")[0]
     if raw_src.startswith("http://") or raw_src.startswith("https://"):
+        if os.path.exists(fpath) and os.path.getsize(fpath) > 0:
+            return fname, cdn_url
         try:
             req = urllib.request.Request(raw_src, headers={"User-Agent": "cns-ads-sync"})
             with urllib.request.urlopen(req, timeout=20) as resp:
